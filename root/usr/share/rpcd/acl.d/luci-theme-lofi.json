@@ -1,0 +1,59 @@
+{
+	"luci-theme-lofi": {
+		"description": "Grant access to Lo-fi Blue theme settings",
+		"read": {
+			"uci": [
+				"lofi"
+			]
+		},
+		"write": {
+			"cgi-io": [
+				"upload"
+			],
+			"file": {
+				"/tmp/lofi-upload": [
+					"write"
+				],
+				"/usr/libexec/lofi-theme": [
+					"exec"
+				]
+			},
+			"uci": [
+				"lofi"
+			]
+		}
+	},
+	"luci-theme-lofi-dashboard": {
+		"description": "Grant access to the Lo-fi Blue status dashboard",
+		"read": {
+			"ubus": {
+				"system": [
+					"board",
+					"info"
+				],
+				"luci": [
+					"getCPUUsage",
+					"getOnlineUsers"
+				],
+				"luci-rpc": [
+					"getNetworkDevices",
+					"getDHCPLeases"
+				],
+				"network.interface": [
+					"dump"
+				]
+			},
+			"file": {
+				"/sys/class/thermal/thermal_zone0/temp": [
+					"read"
+				],
+				"/proc/sys/net/netfilter/nf_conntrack_count": [
+					"read"
+				],
+				"/var/run/tomato-tunnel/status.json": [
+					"read"
+				]
+			}
+		}
+	}
+}

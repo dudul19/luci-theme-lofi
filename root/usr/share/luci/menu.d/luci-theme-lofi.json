@@ -1,0 +1,36 @@
+{
+	"admin/status": {
+		"title": "Status",
+		"order": 10,
+		"action": {
+			"type": "firstchild",
+			"preferred": "dashboard",
+			"recurse": true
+		}
+	},
+
+	"admin/status/dashboard": {
+		"title": "Dashboard",
+		"order": 0,
+		"action": {
+			"type": "view",
+			"path": "lofi/dashboard"
+		},
+		"depends": {
+			"acl": [ "luci-theme-lofi-dashboard" ]
+		}
+	},
+
+	"admin/system/lofi": {
+		"title": "Lo-fi Blue",
+		"order": 89,
+		"action": {
+			"type": "view",
+			"path": "lofi/settings"
+		},
+		"depends": {
+			"acl": [ "luci-theme-lofi" ],
+			"uci": { "lofi": true }
+		}
+	}
+}

@@ -1,0 +1,79 @@
+{#
+ Lo-fi Blue theme for LuCI - login page
+ Copyright 2026 @dudulrealnofek
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{%- const lf_board = ubus.call('system', 'board') ?? {}; -%}
+{% include('header', { blank_page: true, lofi_login: true }) %}
+
+<main class="lf-login">
+	<div class="lf-login-copy">
+		<h1>Take a break,<br>your router's fine.</h1>
+		<p>{{ striptags(lf_board.hostname ?? '?') }} · {{ version.distname }} {{ version.distversion }}</p>
+	</div>
+
+	<form method="post" class="lf-login-card" id="lf-login-form">
+		{% if (auth_message): %}
+		<div class="alert-message{% if (auth_plugin): %} warning{% endif %}">{{ auth_message }}</div>
+		{% elif (fuser): %}
+		<div class="alert-message error">{{ _('Invalid username and/or password! Please try again.') }}</div>
+		{% endif %}
+
+		<label class="lf-field" for="luci_username">
+			<span>{{ _('Username') }}</span>
+			<input name="luci_username" id="luci_username" type="text" autocomplete="username" value="{{ entityencode(duser, true) }}">
+		</label>
+		<label class="lf-field" for="luci_password">
+			<span>{{ _('Password') }}</span>
+			<input name="luci_password" id="luci_password" type="password" autocomplete="current-password">
+		</label>
+
+		{% if (auth_fields): %}
+			{% for (let field in auth_fields): %}
+			<label class="lf-field" for="{{ field.name }}">
+				<span>{{ _(field.label ?? field.name) }}</span>
+				<input
+					name="{{ field.name }}"
+					id="{{ field.name }}"
+					type="{{ field.type ?? 'text' }}"
+					{% if (field.placeholder): %}placeholder="{{ field.placeholder }}"{% endif %}
+					{% if (field.inputmode): %}inputmode="{{ field.inputmode }}"{% endif %}
+					{% if (field.pattern): %}pattern="{{ field.pattern }}"{% endif %}
+					{% if (field.maxlength): %}maxlength="{{ field.maxlength }}"{% endif %}
+					{% if (field.autocomplete): %}autocomplete="{{ field.autocomplete }}"{% endif %}
+					{% if (field.required): %}required{% endif %}
+				>
+			</label>
+			{% endfor %}
+		{% endif %}
+		{% if (auth_html): %}
+			<div class="lf-field">{{ auth_html }}</div>
+		{% endif %}
+		{% if (auth_assets): %}
+			{% for (let asset in auth_assets): %}
+				{% if (asset.type == 'script'): %}
+					<script src="{{ asset.src }}"></script>
+				{% endif %}
+			{% endfor %}
+		{% endif %}
+
+		<button type="submit" class="lf-login-btn" id="lf-login-btn">{{ _('Log in') }}</button>
+	</form>
+
+	<p class="lf-login-foot">Powered by LuCI · Lo-fi theme</p>
+</main>
+
+<script>
+	(function() {
+		var f = document.getElementById('lf-login-form'), b = document.getElementById('lf-login-btn');
+		var p = document.getElementById('luci_password');
+		if (p) p.focus();
+		f.addEventListener('submit', function() {
+			b.disabled = true;
+			b.textContent = {{ sprintf('%J', _('Logging in…')) }};
+		});
+	})();
+</script>
+
+{% include('footer', { blank_page: true }) %}

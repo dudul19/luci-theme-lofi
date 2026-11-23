@@ -1,0 +1,48 @@
+#!/bin/sh
+# Lo-fi Blue theme helper: store or reset uploaded background images.
+# Usage: lofi-theme set|reset bg|login
+
+SRC=/tmp/lofi-upload
+DIR=/www/luci-static/lofi/custom
+MAX=4194304
+
+act="$1"; kind="$2"
+case "$kind" in
+	bg) opt=bg; name=bg ;;
+	login) opt=login_bg; name=login ;;
+	*) echo "unknown image kind" >&2; exit 2 ;;
+esac
+
+case "$act" in
+	set)
+		[ -s "$SRC" ] || { echo "No uploaded file" >&2; exit 1; }
+		size=$(wc -c < "$SRC")
+		if [ "$size" -gt "$MAX" ]; then
+			rm -f "$SRC"; echo "File is larger than 4 MB" >&2; exit 1
+		fi
+		magic=$(head -c 12 "$SRC" | hexdump -v -e '1/1 "%02x"' 2>/dev/null)
+		case "$magic" in
+			ffd8ff*) ext=jpg ;;
+			89504e47*) ext=png ;;
+			47494638*) ext=gif ;;
+			52494646????????57454250) ext=webp ;;
+			*) rm -f "$SRC"; echo "Not a JPG, PNG, WebP or GIF image" >&2; exit 1 ;;
+		esac
+		mkdir -p "$DIR"
+		chmod 755 "$DIR"
+		rm -f "$DIR/$name"-*
+		file="$name-$(date +%s).$ext"
+		mv "$SRC" "$DIR/$file" && chmod 644 "$DIR/$file" || { echo "Could not save the image" >&2; exit 1; }
+		uci set lofi.main.$opt="/luci-static/lofi/custom/$file"
+		[ "$kind" = login ] && uci set lofi.main.login_same=0
+		uci commit lofi
+		echo "/luci-static/lofi/custom/$file"
+		;;
+	reset)
+		rm -f "$DIR/$name"-*
+		uci -q delete lofi.main.$opt
+		uci commit lofi
+		;;
+	*) echo "usage: $0 set|reset bg|login" >&2; exit 2 ;;
+esac
+exit 0

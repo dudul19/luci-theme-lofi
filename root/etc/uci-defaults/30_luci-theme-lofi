@@ -1,0 +1,23 @@
+#!/bin/sh
+if [ ! -s /etc/config/lofi ]; then
+	cat > /etc/config/lofi <<CFG
+config theme 'main'
+    option mode 'auto'
+    option login_same '0'
+    option dim '60'
+    option blur '16'
+    option accent 'sky'
+    option anim '1'
+CFG
+fi
+
+first=0
+[ -z "$(uci -q get luci.themes.LofiBlue)" ] && first=1
+uci -q set luci.themes.LofiBlue=/luci-static/lofi
+[ "$first" = 1 ] && uci -q set luci.main.mediaurlbase=/luci-static/lofi
+uci -q commit luci
+
+grep -q '/www/luci-static/lofi/custom' /etc/sysupgrade.conf 2>/dev/null || echo '/www/luci-static/lofi/custom/' >> /etc/sysupgrade.conf
+rm -f /tmp/luci-indexcache* 2>/dev/null
+rm -rf /tmp/luci-modulecache 2>/dev/null
+exit 0

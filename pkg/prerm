@@ -1,0 +1,8 @@
+#!/bin/sh
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+if [ "$(uci -q get luci.main.mediaurlbase)" = "/luci-static/lofi" ]; then
+	uci -q set luci.main.mediaurlbase=/luci-static/bootstrap
+fi
+uci -q delete luci.themes.LofiBlue
+uci -q commit luci
+exit 0

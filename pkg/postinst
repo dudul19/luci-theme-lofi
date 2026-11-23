@@ -1,0 +1,10 @@
+#!/bin/sh
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+if [ -f /etc/uci-defaults/30_luci-theme-lofi ]; then
+	sh /etc/uci-defaults/30_luci-theme-lofi && rm -f /etc/uci-defaults/30_luci-theme-lofi
+fi
+[ -d /www/luci-static/lofi/custom ] && chmod 755 /www/luci-static/lofi/custom && chmod 644 /www/luci-static/lofi/custom/* 2>/dev/null
+rm -f /tmp/luci-indexcache* 2>/dev/null
+rm -rf /tmp/luci-modulecache 2>/dev/null
+/etc/init.d/rpcd reload >/dev/null 2>&1
+exit 0

@@ -1,0 +1,57 @@
+{#
+ Lo-fi Blue theme for LuCI
+ Based on the LuCI Bootstrap theme (Apache License 2.0)
+ Copyright 2026 @dudulrealnofek
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{%
+	const lf_page = join('/', length(ctx.request_path) ? ctx.request_path : ctx.path);
+	const lf_overview = (lf_page == 'admin' || lf_page == 'admin/status' || lf_page == 'admin/status/overview');
+-%}
+
+		{% if (!blank_page): %}
+			<div class="lf-quick">
+				<div class="lf-stat"><span>CPU temp</span><div id="tempcpu"></div></div>
+				<div class="lf-stat"><span>CPU usage</span><div id="cpuusage"></div></div>
+			</div>
+			{% if (lf_overview): %}
+			<script>
+				/* Fill #tempcpu / #cpuusage on Status > Overview only when the firmware does not. */
+				document.addEventListener('DOMContentLoaded', function() { L.require('rpc').then(function(rpc) {
+					var getUsage = rpc.declare({ object: 'luci', method: 'getCPUUsage' });
+					var getTemp = rpc.declare({ object: 'luci', method: 'getTempInfo' });
+					function put(id, text) {
+						var el = document.getElementById(id);
+						if (!el || !text) return;
+						if (el.textContent !== '' && el.getAttribute('data-lf') !== '1') return;
+						el.setAttribute('data-lf', '1');
+						el.textContent = String(text).trim();
+					}
+					function tick() {
+						getUsage().then(function(r) { put('cpuusage', r && r.cpuusage); }).catch(function() {});
+						getTemp().then(function(r) { put('tempcpu', r && r.tempinfo); }).catch(function() {});
+					}
+					window.setTimeout(tick, 1500);
+					window.setInterval(tick, 5000);
+				}); });
+			</script>
+			{% endif %}
+		</div>
+		<footer class="lf-footer">
+			<span>
+				Powered by
+				<a href="https://github.com/openwrt/luci" target="_blank" rel="noreferrer">{{ version.luciname }} ({{ version.luciversion }})</a>
+				/
+				<a href="{{ entityencode(version.disturl ?? '#', true) }}" target="_blank" rel="noreferrer">{{ version.distname }} {{ version.distversion }}</a>
+				/ Lo-fi Blue theme
+				{% if (lua_active): %}
+					/ {{ _('Lua compatibility mode active') }}
+				{% endif %}
+			</span>
+			<ul class="breadcrumb" id="modemenu" style="display:none"></ul>
+		</footer>
+		<script>L.require('menu-lofi')</script>
+		{% endif %}
+	</body>
+</html>

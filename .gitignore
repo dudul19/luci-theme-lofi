@@ -1,0 +1,6 @@
+dist/
+ref/
+tools/
+PLAN.md
+__pycache__/
+*.bak

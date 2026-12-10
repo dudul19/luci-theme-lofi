@@ -101,6 +101,18 @@ return view.extend({
 		const self = this;
 		let m, s, o;
 
+		/* LuCI caches the menu (and its uci depends) in /tmp/luci-indexcache* and in sessionStorage: drop both once the
+		   changes are applied so the Dashboard menu entry follows the new setting on the reload. */
+		if (!this.flushHooked) {
+			this.flushHooked = true;
+			document.addEventListener('uci-applied', () => {
+				/* the browser keeps its own copy of the menu for the session too */
+				if (ui.menu && ui.menu.flushCache)
+					ui.menu.flushCache();
+				L.resolveDefault(fs.exec('/usr/libexec/lofi-theme', [ 'flush' ]), null);
+			});
+		}
+
 		m = new form.Map('lofi', _('Theme settings'),
 			_('Change the look of the Lo-fi Blue theme. Uploaded images are stored on the router in /www/luci-static/lofi/custom/.'));
 
@@ -115,6 +127,11 @@ return view.extend({
 		o.widget = 'radio';
 		o.orientation = 'horizontal';
 		o.default = 'auto';
+
+		o = s.option(form.Flag, 'dashboard', _('Status dashboard'),
+			_('Show Status › Dashboard and open it after login. Turn off to go back to the classic Overview, for example when you use another theme.'));
+		o.default = '1';
+		o.rmempty = false;
 
 		o = s.option(form.DummyValue, '_bg', _('Dashboard background'));
 		o.renderWidget = function() {

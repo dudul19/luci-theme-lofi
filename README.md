@@ -10,11 +10,14 @@ Status › Dashboard page.
 
 ## Features
 
-- **Dashboard** (Status › Dashboard), opened right after login:
-  CPU / memory / storage rings, CPU temperature, devices online, internet status,
-  live WAN traffic chart, ports, system info and DHCP devices.
-  Shows a Tomato Tunnel status bar when [Tomato Tunnel](https://github.com/dudul19/tomato-tunnel) is installed.
-  The classic Status › Overview page is still there.
+- **Dashboard** (Status › Dashboard), opened right after login, glass cards on the theme background:
+  CPU / memory / storage / connections rings, CPU temperature, internet status,
+  smooth live WAN traffic chart (kept on browser reload), today's traffic from vnStat,
+  devices, interfaces and system info.
+  A **Proxy & VPN** card lists the apps that are installed (OpenClash, PassWall, PassWall 2,
+  SSR Plus+, HomeProxy, Nikki, v2rayA, Tomato Tunnel, Tailscale, ZeroTier, OpenVPN and more)
+  with their running state; it is hidden when none is installed.
+  The classic Status › Overview page is still there, and the dashboard can be turned off.
 - **Dark / light / auto** color mode. The header button switches dark and light in one click.
 - **Custom backgrounds** for the dashboard and the login page: upload an image or paste a link.
 - **Settings page** (System › Lo-fi Blue): color mode, backgrounds, background dim,
@@ -42,10 +45,10 @@ copy it to `/tmp` on the router, then:
 
 ```sh
 # apk firmware (25.12, snapshot)
-apk add --allow-untrusted /tmp/luci-theme-lofi-1.1.0-r1.apk
+apk add --allow-untrusted /tmp/luci-theme-lofi-1.2.0-r1.apk
 
 # opkg firmware (23.05, 24.10)
-opkg install /tmp/luci-theme-lofi_1.1.0-r1_all.ipk
+opkg install /tmp/luci-theme-lofi_1.2.0-r1_all.ipk
 ```
 
 The theme is selected automatically on first install. Press Ctrl+F5 in the browser after an update.
@@ -61,8 +64,11 @@ uci set luci.main.mediaurlbase=/luci-static/bootstrap && uci commit luci
 
 - Uploaded images are stored in `/www/luci-static/lofi/custom/` (JPG, PNG, WebP or GIF, max 4 MB)
   and are applied right away, no Save & Apply needed.
-- After login LuCI opens Status › Dashboard. This stays so even when another theme is selected;
-  remove the package to get the old start page back.
+- After login LuCI opens Status › Dashboard. Turn it off in System › Lo-fi Blue › Status dashboard
+  to get the classic Status › Overview back (this also works when another theme is selected).
+- The traffic chart reads the router's own realtime history (luci-bwc, the same source as
+  Status › Realtime Graphs), so it keeps its last minutes when the page is reloaded.
+- Today's traffic needs vnStat (`luci-app-vnstat2`); without it that line is left out.
 - `footer.ut` keeps `<div id="tempcpu"></div>` and `<div id="cpuusage"></div>` for firmware scripts
   that fill them. The theme hides these boxes; the dashboard shows the same data.
 

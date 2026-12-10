@@ -8,8 +8,10 @@ config theme 'main'
     option blur '16'
     option accent 'sky'
     option anim '1'
+    option dashboard '1'
 CFG
 fi
+[ -n "$(uci -q get lofi.main)" ] && [ -z "$(uci -q get lofi.main.dashboard)" ] && uci -q set lofi.main.dashboard=1 && uci -q commit lofi
 
 first=0
 [ -z "$(uci -q get luci.themes.LofiBlue)" ] && first=1

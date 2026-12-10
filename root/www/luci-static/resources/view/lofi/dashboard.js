@@ -3,11 +3,16 @@
 'require rpc';
 'require fs';
 'require poll';
-'require network';
+'require ui';
 
 /*
- * Lo-fi Blue theme - Status › Dashboard
+ * Lo-fi Blue theme - Status › Dashboard (glass cards on the theme background)
  * Copyright 2026 @dudulrealnofek - Apache License 2.0
+ *
+ * Every 3 s: system info, CPU, interfaces, live WAN traffic.
+ * Every 15 s: installed proxy / VPN apps (OpenClash, PassWall, HomeProxy, Tomato Tunnel, Tailscale…).
+ * The traffic chart reads luci-bwc's history on the router (luci.getRealtimeStats), so a reload keeps it.
+ * Every 60 s: vnStat totals for today, DHCP leases.
  */
 
 const callBoard = rpc.declare({ object: 'system', method: 'board' });
@@ -16,39 +21,54 @@ const callCPU = rpc.declare({ object: 'luci', method: 'getCPUUsage' });
 const callOnline = rpc.declare({ object: 'luci', method: 'getOnlineUsers' });
 const callDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 const callLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', expect: { '': {} } });
+const callIfaces = rpc.declare({ object: 'network.interface', method: 'dump', expect: { 'interface': [] } });
+const callRealtime = rpc.declare({ object: 'luci', method: 'getRealtimeStats', params: [ 'mode', 'device' ], expect: { 'result': [] } });
 
-const SVGNS = 'http://www.w3.org/2000/svg';
+const CSS = 'view/lofi/dashboard.css';
+const VER = '1.2.0-r1';
 const HIST = 60;
-const C = 2 * Math.PI * 38;
+const DAYS = [ 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat' ];
+const MONS = [ 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec' ];
+const SVGNS = 'http://www.w3.org/2000/svg';
 
-const ICONS = {
-	eth: 'M4 8h16v9H4zM8 17v3M16 17v3M8 11h1M11 11h2M15 11h1',
-	modem: 'M5 20v-3M10 20v-7M15 20V9M20 20V4',
-	wifi: 'M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01',
-	pc: 'M3 4h18v12H3zM8 20h8M12 16v4',
-	phone: 'M7 2h10v20H7zM11 18h2',
-	pulse: 'M3 12h4l3-8 4 16 3-8h4',
-	power: 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0'
+/* proxy / VPN apps the card knows: init script name -> [ label, LuCI page ] */
+const APPS = {
+	'tomato-tunnel': [ 'Tomato Tunnel', 'admin/services/tomato-tunnel' ],
+	'openclash': [ 'OpenClash', 'admin/services/openclash' ],
+	'passwall': [ 'PassWall', 'admin/services/passwall' ],
+	'passwall2': [ 'PassWall 2', 'admin/services/passwall2' ],
+	'shadowsocksr': [ 'SSR Plus+', 'admin/services/shadowsocksr' ],
+	'bypass': [ 'Bypass', 'admin/services/bypass' ],
+	'vssr': [ 'Hello World', 'admin/services/vssr' ],
+	'homeproxy': [ 'HomeProxy', 'admin/services/homeproxy' ],
+	'nikki': [ 'Nikki', 'admin/services/nikki' ],
+	'mihomo': [ 'Mihomo', 'admin/services/mihomo' ],
+	'momo': [ 'Momo', 'admin/services/momo' ],
+	'daed': [ 'daed', 'admin/services/daed' ],
+	'dae': [ 'dae', 'admin/services/dae' ],
+	'v2raya': [ 'v2rayA', 'admin/services/v2raya' ],
+	'sing-box': [ 'sing-box', 'admin/services/sing-box' ],
+	'xray': [ 'Xray', 'admin/services/xray' ],
+	'v2ray': [ 'V2Ray', 'admin/services/v2ray' ],
+	'tailscale': [ 'Tailscale', 'admin/services/tailscale' ],
+	'zerotier': [ 'ZeroTier', 'admin/vpn/zerotier' ],
+	'openvpn': [ 'OpenVPN', 'admin/vpn/openvpn' ],
+	'softethervpn': [ 'SoftEther VPN', 'admin/vpn/softethervpn' ],
+	'nps': [ 'NPS', 'admin/services/nps' ],
+	'frpc': [ 'frp client', 'admin/services/frpc' ],
+	'cloudflared': [ 'Cloudflared', 'admin/vpn/cloudflared' ]
 };
 
-function svg(tag, attrs, children) {
-	const el = document.createElementNS(SVGNS, tag);
-	for (const k in attrs || {})
-		el.setAttribute(k, attrs[k]);
-	(children || []).forEach((c) => el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c));
-	return el;
+function svg(tag, attrs, kids) {
+	const n = document.createElementNS(SVGNS, tag);
+	Object.keys(attrs || {}).forEach((k) => n.setAttribute(k, attrs[k]));
+	(kids || []).forEach((c) => n.appendChild(c));
+	return n;
 }
 
-function icon(d, size) {
-	return svg('svg', { width: size || 20, height: size || 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-		'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, [ svg('path', { d: d }) ]);
-}
-
-function setText(el, t) {
-	t = (t == null || t === '') ? '-' : String(t);
-	if (el.textContent !== t)
-		el.textContent = t;
-}
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+function num(n) { return Number(n || 0).toLocaleString('en-US'); }
+function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
 
 function bytes(n) {
 	if (!(n > 0)) return '0 B';
@@ -69,330 +89,485 @@ function rate(bps) {
 function dur(s) {
 	s = Math.max(0, Math.floor(+s || 0));
 	const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-	return d ? '%dd %dh %dm'.format(d, h, m) : (h ? '%dh %dm'.format(h, m) : '%dm %ds'.format(m, s % 60));
+	return d ? '%dd %dh'.format(d, h) : (h ? '%dh %dm'.format(h, m) : '%dm %ds'.format(m, s % 60));
 }
 
+function clear(el) {
+	while (el.firstChild)
+		el.removeChild(el.firstChild);
+	return el;
+}
+
+function setText(el, t) {
+	t = (t == null || t === '') ? '-' : String(t);
+	if (el.textContent !== t)
+		el.textContent = t;
+}
+
+/* monotone cubic curve (Fritsch-Carlson): smooth, never overshoots the data */
+function smooth(xs, ys) {
+	const n = xs.length;
+	if (n < 2) return n ? 'M' + xs[0].toFixed(1) + ' ' + ys[0].toFixed(1) : 'M0 0';
+	const d = [], m = [];
+	for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+	m.push(d[0]);
+	for (let i = 1; i < n - 1; i++) m.push(d[i - 1] * d[i] <= 0 ? 0 : 3 * (d[i - 1] + d[i]) / ((2 * d[i] + d[i - 1]) / d[i - 1] + (d[i] + 2 * d[i - 1]) / d[i]));
+	m.push(d[n - 2]);
+	let p = 'M' + xs[0].toFixed(1) + ' ' + ys[0].toFixed(1);
+	for (let i = 0; i < n - 1; i++) {
+		const h = (xs[i + 1] - xs[i]) / 3;
+		p += ' C' + (xs[i] + h).toFixed(1) + ' ' + (ys[i] + m[i] * h).toFixed(1) + ' ' + (xs[i + 1] - h).toFixed(1) + ' ' + (ys[i + 1] - m[i + 1] * h).toFixed(1) + ' ' + xs[i + 1].toFixed(1) + ' ' + ys[i + 1].toFixed(1);
+	}
+	return p;
+}
+
+function pill(cls, text) { return E('span', { 'class': 'lfa-pill ' + cls }, [ text ]); }
+
 return view.extend({
-	hist: [],
-	last: null,
+	tick: 0,
+	prev: {},
+	rates: {},
+	hist: null,
+	histDev: null,
+	leases: [],
+	today: null,
+	data: {},
 
 	load() {
-		return Promise.all([
-			L.resolveDefault(callBoard(), {}),
-			network.getWANNetworks().catch(() => [])
-		]);
+		if (!document.querySelector('link[data-lofi-dashboard]'))
+			document.head.appendChild(E('link', { 'rel': 'stylesheet', 'href': L.resource(CSS) + '?v=' + VER, 'data-lofi-dashboard': '' }));
+		return L.resolveDefault(callBoard(), {});
 	},
 
-	ring(key, label, color) {
-		const arc = svg('circle', { cx: 48, cy: 48, r: 38, fill: 'none', stroke: color, 'stroke-width': 9,
-			'stroke-linecap': 'round', 'stroke-dasharray': '0 ' + C.toFixed(1), transform: 'rotate(-90 48 48)', 'class': 'lfd-arc' });
-		const pct = svg('text', { x: 48, y: 54, 'text-anchor': 'middle', 'class': 'lfd-ringtxt' }, [ '-' ]);
-		const main = E('strong', { 'class': 'lfd-big' }, [ '-' ]);
-		const sub = E('span', { 'class': 'lfd-muted' }, [ '-' ]);
-		this.el[key] = { arc: arc, pct: pct, main: main, sub: sub };
+	render(board) {
+		this.board = board || {};
+		const el = this.el = {};
 
-		return E('div', { 'class': 'lfd-card lfd-ring' }, [
-			svg('svg', { width: 96, height: 96, viewBox: '0 0 96 96', role: 'img', 'aria-label': label }, [
-				svg('circle', { cx: 48, cy: 48, r: 38, fill: 'none', 'class': 'lfd-track', 'stroke-width': 9 }), arc, pct
-			]),
-			E('div', { 'class': 'lfd-ringinfo' }, [ E('span', { 'class': 'lfd-kicker' }, [ label ]), main, sub ])
-		]);
-	},
+		el.hello = E('div', { 'class': 'lfa-hello' }, [ '' ]);
+		el.title = E('h1', {}, [ _('Loading…') ]);
+		el.desc = E('p', { 'class': 'lfa-desc' }, [ '' ]);
+		el.rings = E('div', { 'class': 'lfa-rings' });
+		el.dl = E('span', { 'class': 'lfa-dl' }, [ '↓ -' ]);
+		el.ul = E('span', { 'class': 'lfa-ul' }, [ '↑ -' ]);
+		el.trTitle = E('h2', {}, [ _('Live traffic') ]);
+		el.chart = E('div', { 'class': 'lfa-chart' });
+		el.trFoot = E('span', {}, [ '' ]);
+		el.side = E('div', { 'class': 'lfa-side' });
+		el.devTitle = E('h2', {}, [ _('Devices') ]);
+		el.devs = E('div', { 'class': 'lfa-list' });
+		el.ifaces = E('div', { 'class': 'lfa-list' });
+		el.sys = E('dl', { 'class': 'lfa-kv' });
 
-	setRing(key, p, main, sub) {
-		const r = this.el[key];
-		p = Math.max(0, Math.min(100, Math.round(p || 0)));
-		r.arc.setAttribute('stroke-dasharray', (C * p / 100).toFixed(1) + ' ' + C.toFixed(1));
-		setText(r.pct, p + '%');
-		setText(r.main, main);
-		setText(r.sub, sub);
-	},
-
-	rows(key, labels) {
-		this.el[key] = {};
-		return E('div', { 'class': 'lfd-rows' }, labels.map((l) => {
-			const v = E('span', { 'class': 'lfd-v' + (l[2] ? ' lfd-mono' : '') }, [ '-' ]);
-			this.el[key][l[0]] = v;
-			return E('div', { 'class': 'lfd-row' }, [ E('span', { 'class': 'lfd-muted' }, [ l[1] ]), v ]);
-		}));
-	},
-
-	render(data) {
-		const board = data[0] || {};
-		const self = this;
-		this.el = {};
-		this.wan = (data[1] || [])[0] || null;
-
-		const head = E('div', { 'class': 'lfd-head' }, [
-			E('div', {}, [
-				E('h2', {}, [ _('Dashboard') ]),
-				this.el.headSub = E('div', { 'class': 'cbi-map-descr lfd-sub' }, [ this.headBase = '%s · %s'.format(board.hostname || '?', board.model || '') ])
-			]),
-			E('div', { 'class': 'lfd-actions' }, [
-				E('a', { 'class': 'btn cbi-button cbi-button-neutral lfd-btn', 'href': L.url('admin/status/overview') }, [ icon(ICONS.pulse, 16), _('Classic overview') ]),
-				E('a', { 'class': 'btn cbi-button cbi-button-negative lfd-btn', 'href': L.url('admin/system/reboot') }, [ icon(ICONS.power, 16), _('Reboot') ])
-			])
-		]);
-
-		this.el.online = E('strong', { 'class': 'lfd-huge' }, [ '-' ]);
-		this.el.onlineSub = E('span', { 'class': 'lfd-muted' }, [ '-' ]);
-		this.el.conn = E('span', { 'class': 'lfd-muted' }, [ '-' ]);
-
-		const top = E('div', { 'class': 'lfd-grid lfd-g4' }, [
-			this.ring('cpu', _('CPU'), 'var(--lf-accent)'),
-			this.ring('mem', _('Memory'), 'var(--lfd-mem)'),
-			this.ring('disk', _('Storage'), 'var(--lfd-disk)'),
-			E('div', { 'class': 'lfd-card lfd-online' }, [
-				E('span', { 'class': 'lfd-kicker' }, [ _('Devices online') ]),
-				E('div', { 'class': 'lfd-onlinerow' }, [ this.el.online, this.el.onlineSub ]),
-				this.el.conn
-			])
-		]);
-
-		this.el.netBadge = E('span', { 'class': 'lfd-badge' }, [ '-' ]);
-		const internet = E('div', { 'class': 'lfd-card' }, [
-			E('div', { 'class': 'lfd-cardhead' }, [ E('h3', {}, [ _('Internet') ]), this.el.netBadge ]),
-			this.rows('net', [ [ 'wan', _('WAN') ], [ 'ip', _('IPv4'), true ], [ 'gw', _('Gateway'), true ], [ 'dns', _('DNS'), true ], [ 'up', _('Connected') ] ])
-		]);
-
-		this.el.down = E('strong', { 'class': 'lfd-mono lfd-down' }, [ '-' ]);
-		this.el.upr = E('strong', { 'class': 'lfd-mono lfd-up' }, [ '-' ]);
-		this.el.trafTitle = E('h3', {}, [ _('Traffic') ]);
-		this.el.trafFoot = E('span', {}, [ '-' ]);
-		this.el.areaD = svg('path', { 'class': 'lfd-areaD', d: '' });
-		this.el.lineD = svg('path', { 'class': 'lfd-lineD', d: '' });
-		this.el.lineU = svg('path', { 'class': 'lfd-lineU', d: '' });
-		this.el.scale = [ 0, 1, 2 ].map((i) => svg('text', { x: 4, y: 15 + i * 60, 'class': 'lfd-axis' }, [ '' ]));
-		const chart = svg('svg', { viewBox: '0 0 740 210', preserveAspectRatio: 'none', 'class': 'lfd-chart', role: 'img', 'aria-label': _('Traffic') }, [
-			svg('line', { x1: 0, y1: 20, x2: 740, y2: 20, 'class': 'lfd-grid1' }),
-			svg('line', { x1: 0, y1: 80, x2: 740, y2: 80, 'class': 'lfd-grid1' }),
-			svg('line', { x1: 0, y1: 140, x2: 740, y2: 140, 'class': 'lfd-grid1' }),
-			svg('line', { x1: 0, y1: 200, x2: 740, y2: 200, 'class': 'lfd-grid2' }),
-			this.el.areaD, this.el.lineD, this.el.lineU
-		].concat(this.el.scale));
-
-		const traffic = E('div', { 'class': 'lfd-card lfd-span2' }, [
-			E('div', { 'class': 'lfd-cardhead' }, [
-				this.el.trafTitle,
-				E('div', { 'class': 'lfd-legend' }, [
-					E('span', {}, [ E('i', { 'class': 'lfd-key lfd-keyD' }), _('Download') + ' ', this.el.down ]),
-					E('span', {}, [ E('i', { 'class': 'lfd-key lfd-keyU' }), _('Upload') + ' ', this.el.upr ])
+		const root = E('div', { 'class': 'lfa' }, [
+			E('section', { 'class': 'lfa-head' }, [
+				E('div', { 'style': 'min-width:0' }, [ el.hello, el.title, el.desc ]),
+				E('div', { 'class': 'lfa-acts' }, [
+					E('button', { 'class': 'lfa-btn', 'click': ui.createHandlerFn(this, 'restartWan') }, [ _('Restart WAN') ]),
+					E('a', { 'class': 'lfa-btn primary', 'href': L.url('admin/status/overview') }, [ _('Classic overview') ])
 				])
 			]),
-			chart,
-			E('div', { 'class': 'lfd-chartfoot lfd-muted' }, [ E('span', {}, [ _('3 min ago') ]), this.el.trafFoot, E('span', {}, [ _('now') ]) ])
-		]);
-
-		this.el.ports = E('div', { 'class': 'lfd-ports' });
-		this.el.devices = E('div', { 'class': 'lfd-devs' });
-
-		const bottom = E('div', { 'class': 'lfd-grid lfd-g3' }, [
-			E('div', { 'class': 'lfd-card' }, [ E('h3', {}, [ _('Ports') ]), this.el.ports ]),
-			E('div', { 'class': 'lfd-card' }, [ E('h3', {}, [ _('System') ]),
-				this.rows('sys', [ [ 'model', _('Model') ], [ 'fw', _('Firmware') ], [ 'kernel', _('Kernel') ], [ 'arch', _('Platform') ], [ 'time', _('Local time') ], [ 'uptime', _('Uptime') ] ]) ]),
-			E('div', { 'class': 'lfd-card' }, [
-				E('div', { 'class': 'lfd-cardhead' }, [ E('h3', {}, [ _('Devices') ]), E('a', { 'href': L.url('admin/status/overview') + '#dhcp', 'class': 'lfd-link' }, [ _('All leases') ]) ]),
-				this.el.devices
+			el.rings,
+			E('div', { 'class': 'lfa-mid' }, [
+				E('section', { 'class': 'lfa-card lfa-traffic' }, [
+					E('div', { 'class': 'lfa-ch' }, [ el.trTitle, E('div', { 'class': 'lfa-rates' }, [ el.dl, el.ul ]) ]),
+					el.chart,
+					E('div', { 'class': 'lfa-axis' }, [ E('span', {}, [ _('3 min ago') ]), el.trFoot, E('span', {}, [ _('now') ]) ])
+				]),
+				el.side
+			]),
+			E('div', { 'class': 'lfa-bottom' }, [
+				E('section', { 'class': 'lfa-card' }, [
+					E('div', { 'class': 'lfa-ch' }, [ el.devTitle, E('a', { 'href': L.url('admin/status/overview') + '#dhcp' }, [ _('All') + ' →' ]) ]),
+					el.devs
+				]),
+				E('section', { 'class': 'lfa-card' }, [
+					E('div', { 'class': 'lfa-ch' }, [ E('h2', {}, [ _('Interfaces') ]), E('a', { 'href': L.url('admin/network/network') }, [ _('Manage') + ' →' ]) ]),
+					el.ifaces
+				]),
+				E('section', { 'class': 'lfa-card' }, [
+					E('div', { 'class': 'lfa-ch' }, [ E('h2', {}, [ _('System') ]), E('span', { 'class': 'lfa-muted' }, [ this.board.model || '' ]) ]),
+					el.sys
+				])
 			])
 		]);
 
-		setText(this.el.sys.model, board.model);
-		setText(this.el.sys.fw, board.release ? board.release.description : '');
-		setText(this.el.sys.kernel, board.kernel);
-		setText(this.el.sys.arch, board.release ? board.release.target : '');
-
-		this.el.tunnel = E('div', { 'class': 'lfd-card lfd-tunnel', 'style': 'display:none' });
-
-		const root = E('div', { 'class': 'lfd' }, [ head, top, E('div', { 'class': 'lfd-grid lfd-g3' }, [ internet, traffic ]), bottom, this.el.tunnel ]);
-
-		poll.add(() => self.refresh(), 3);
-		self.refresh();
-
+		poll.add(() => this.refresh(false), 3);
+		this.refresh(true);
 		return root;
 	},
 
-	refresh() {
+	refresh(full) {
+		this.tick++;
+		const slow = full || this.tick % 20 === 1;
+		const apps = full || this.tick % 5 === 1;
+
 		return Promise.all([
 			L.resolveDefault(callInfo(), {}),
 			L.resolveDefault(callCPU(), {}),
 			L.resolveDefault(callOnline(), {}),
 			L.resolveDefault(callDevices(), {}),
-			L.resolveDefault(callLeases(), {}),
+			L.resolveDefault(callIfaces(), []),
 			L.resolveDefault(fs.read('/sys/class/thermal/thermal_zone0/temp'), ''),
 			L.resolveDefault(fs.read('/proc/sys/net/netfilter/nf_conntrack_count'), ''),
+			L.resolveDefault(fs.read('/proc/sys/net/netfilter/nf_conntrack_max'), ''),
 			L.resolveDefault(fs.read('/var/run/tomato-tunnel/status.json'), ''),
-			network.getWANNetworks().catch(() => [])
+			slow ? L.resolveDefault(callLeases(), null) : Promise.resolve(null),
+			slow ? L.resolveDefault(fs.exec_direct('/usr/bin/vnstat', [ '--json', 'h', '26' ], 'json'), null) : Promise.resolve(undefined),
+			apps ? L.resolveDefault(fs.exec_direct('/usr/libexec/lofi-theme', [ 'proxy' ], 'json'), null) : Promise.resolve(undefined)
 		]).then((r) => {
-			const info = r[0] || {}, devs = r[3] || {}, leases = (r[4] || {}).dhcp_leases || [];
-			const wan = (r[8] || [])[0] || this.wan;
-			this.wan = wan;
+			const d = this.data;
+			d.info = r[0] || {};
+			d.cpu = parseFloat(String((r[1] || {}).cpuusage || '0')) || 0;
+			d.online = (r[2] || {}).onlineusers;
+			d.devs = r[3] || {};
+			d.ifaces = Array.isArray(r[4]) ? r[4] : [];
+			d.temp = parseInt(r[5], 10);
+			d.ct = parseInt(r[6], 10);
+			d.ctMax = parseInt(r[7], 10);
+			try { d.tt = r[8] ? JSON.parse(r[8]) : null; } catch (e) { d.tt = null; }
+			if (r[9]) this.leases = r[9].dhcp_leases || [];
+			if (r[10] !== undefined) this.today = this.parseToday(r[10], d.info.localtime);
+			if (r[11] !== undefined) this.apps = Array.isArray(r[11]) ? r[11].filter((a) => a && APPS[a.id]) : (this.apps || []);
 
-			/* CPU */
-			const cpu = parseFloat(String((r[1] || {}).cpuusage || '0'));
-			const temp = parseInt(r[5], 10);
-			const load = (info.load || []).map((l) => (l / 65536).toFixed(2)).join(' · ');
-			this.setRing('cpu', cpu, temp > 0 ? (temp / 1000).toFixed(0) + ' °C' : '-', load ? _('Load') + ' ' + load : '');
-
-			/* memory */
-			const m = info.memory || {};
-			const avail = m.available || ((m.free || 0) + (m.buffered || 0) + (m.cached || 0));
-			const used = (m.total || 0) - avail;
-			this.setRing('mem', m.total ? used / m.total * 100 : 0, _('%s of %s').format(bytes(used), bytes(m.total)), _('%s available').format(bytes(avail)));
-
-			/* storage */
-			const d = info.root || {};
-			this.setRing('disk', d.total ? d.used / d.total * 100 : 0, _('%s of %s').format(bytes(d.used * 1024), bytes(d.total * 1024)), _('Root · %s free').format(bytes((d.avail || 0) * 1024)));
-
-			/* devices online */
-			const online = (r[2] || {}).onlineusers;
-			setText(this.el.online, online != null ? online : leases.length);
-			setText(this.el.onlineSub, _('%d DHCP leases').format(leases.length));
-			const ct = parseInt(r[6], 10);
-			setText(this.el.conn, ct >= 0 ? _('%d active connections').format(ct) : '');
-
-			/* system */
-			if (info.localtime) {
-				/* system.info localtime is already the router's wall clock: read it as UTC */
-				const t = new Date(info.localtime * 1000);
-				setText(this.el.sys.time, '%04d-%02d-%02d %02d:%02d:%02d'.format(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate(), t.getUTCHours(), t.getUTCMinutes(), t.getUTCSeconds()));
-			}
-			setText(this.el.sys.uptime, dur(info.uptime));
-			setText(this.el.headSub, this.headBase + ' · ' + _('up %s').format(dur(info.uptime)));
-
-			/* internet */
-			let wdev = null;
-			if (wan) {
-				const ok = wan.isUp();
-				this.el.netBadge.className = 'lfd-badge ' + (ok ? 'ok' : 'bad');
-				this.el.netBadge.innerHTML = '';
-				this.el.netBadge.appendChild(E('i'));
-				this.el.netBadge.appendChild(document.createTextNode(ok ? _('Online') : _('Offline')));
-				wdev = wan.getL3Device ? wan.getL3Device() : null;
-				const wname = wdev ? wdev.getName() : (wan.getIfname ? wan.getIfname() : '');
-				setText(this.el.net.wan, '%s · %s'.format(wname || wan.getName(), wan.getI18n ? wan.getI18n() : wan.getProtocol()));
-				setText(this.el.net.ip, wan.getIPAddr ? wan.getIPAddr() : '');
-				setText(this.el.net.gw, wan.getGatewayAddr ? wan.getGatewayAddr() : '');
-				setText(this.el.net.dns, (wan.getDNSAddrs ? wan.getDNSAddrs() : []).join(', '));
-				setText(this.el.net.up, ok ? dur(wan.getUptime()) : '');
-				wdev = wname;
-			} else {
-				this.el.netBadge.className = 'lfd-badge bad';
-				setText(this.el.netBadge, _('No WAN'));
-			}
-
-			/* traffic */
-			const st = wdev && devs[wdev] ? devs[wdev].stats : null;
 			const now = Date.now();
-			if (st) {
-				if (this.last && this.last.dev === wdev && now > this.last.t) {
-					const dt = (now - this.last.t) / 1000;
-					this.hist.push([ Math.max(0, (st.rx_bytes - this.last.rx) * 8 / dt), Math.max(0, (st.tx_bytes - this.last.tx) * 8 / dt) ]);
-					if (this.hist.length > HIST) this.hist.shift();
-				}
-				this.last = { dev: wdev, t: now, rx: st.rx_bytes, tx: st.tx_bytes };
-				setText(this.el.trafTitle, _('Traffic') + ' · ' + wdev);
-				setText(this.el.trafFoot, _('Since boot: %s down · %s up').format(bytes(st.rx_bytes), bytes(st.tx_bytes)));
-			}
-			this.drawChart();
+			this.rates = {};
+			Object.keys(d.devs).forEach((n) => {
+				const st = d.devs[n].stats;
+				if (!st) return;
+				const p = this.prev[n];
+				if (p && now > p.t)
+					this.rates[n] = { rx: Math.max(0, (st.rx_bytes - p.rx) * 8000 / (now - p.t)), tx: Math.max(0, (st.tx_bytes - p.tx) * 8000 / (now - p.t)) };
+				this.prev[n] = { t: now, rx: st.rx_bytes, tx: st.tx_bytes };
+			});
 
-			/* ports */
-			this.drawPorts(devs, wdev);
-
-			/* DHCP devices */
-			this.drawDevices(leases);
-
-			/* Tomato Tunnel (only when installed) */
-			this.drawTunnel(r[7]);
+			this.wan = this.findWan(d.ifaces);
+			const dev = this.wanDev();
+			return (dev ? L.resolveDefault(callRealtime('interface', dev), null) : Promise.resolve(null)).then((rows) => {
+				if (!this.histFrom(rows))
+					this.pushHist();
+				this.draw(slow);
+			});
 		});
 	},
 
-	drawChart() {
-		const h = this.hist;
-		const last = h[h.length - 1] || [ 0, 0 ];
-		setText(this.el.down, rate(last[0]));
-		setText(this.el.upr, rate(last[1]));
+	draw(slow) {
+		this.drawHead();
+		this.drawRings();
+		this.drawTraffic();
+		this.drawSide();
+		this.drawIfaces();
+		this.drawSystem();
+		if (slow) this.drawDevices();
+	},
 
-		let max = 0;
-		h.forEach((p) => { max = Math.max(max, p[0], p[1]); });
-		const steps = [ 1e5, 2.5e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9, 2e9 ];
-		const top = steps.find((s) => s >= max * 1.1) || max * 1.2 || 1e5;
-		[ 1, 2 / 3, 1 / 3 ].forEach((f, i) => setText(this.el.scale[i], rate(top * f)));
+	/* ---------- data ---------- */
 
-		if (h.length < 2) {
-			[ this.el.areaD, this.el.lineD, this.el.lineU ].forEach((p) => p.setAttribute('d', ''));
-			return;
+	findWan(list) {
+		const isDefault = (i) => (i.route || []).some((rt) => rt.target === '0.0.0.0' && rt.mask === 0);
+		const real = list.filter((i) => i.interface !== 'loopback');
+		const up = real.find((i) => i.up && isDefault(i));
+		if (up) return { up: true, i: up };
+		const named = real.find((i) => i.interface === 'wan') || real.find((i) => /^wan|^wwan|^modem/.test(i.interface));
+		return { up: false, i: named || null };
+	},
+
+	parseToday(h, localtime) {
+		const ifc = (h && h.interfaces) || [];
+		if (!ifc.length) return null;
+		const pick = ifc.find((i) => i.name === 'br-lan') || ifc[0];
+		const lanSide = /^br-|^lan|^eth0$/.test(pick.name);
+		const t = new Date((localtime || Date.now() / 1000) * 1000);
+		const Y = t.getUTCFullYear(), M = t.getUTCMonth() + 1, D = t.getUTCDate();
+		let dl = 0, ul = 0;
+		((pick.traffic || {}).hour || []).forEach((e) => {
+			if (!e.date || e.date.year !== Y || e.date.month !== M || e.date.day !== D) return;
+			dl += lanSide ? e.tx : e.rx;
+			ul += lanSide ? e.rx : e.tx;
+		});
+		return { dl: dl, ul: ul };
+	},
+
+	wanDev() {
+		const w = this.wan;
+		return w && w.i ? (w.i.l3_device || w.i.device || '') : '';
+	},
+
+	/* luci-bwc rows: [ time, rx bytes, rx packets, tx bytes, tx packets ] once a second, about 3 minutes */
+	histFrom(rows) {
+		if (!Array.isArray(rows) || rows.length < 2) return false;
+		const bins = {};
+		for (let i = 1; i < rows.length; i++) {
+			const a = rows[i - 1], b = rows[i], dt = b[0] - a[0];
+			if (!(dt > 0) || b[1] < a[1] || b[3] < a[3]) continue;
+			const k = Math.floor(b[0] / 3), x = bins[k] || (bins[k] = { rx: 0, tx: 0, n: 0 });
+			x.rx += (b[1] - a[1]) * 8 / dt;
+			x.tx += (b[3] - a[3]) * 8 / dt;
+			x.n++;
 		}
-
-		const x = (i) => (740 * (i + HIST - h.length) / (HIST - 1)).toFixed(1);
-		const y = (v) => (200 - 180 * Math.min(v, top) / top).toFixed(1);
-		const line = (k) => h.map((p, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(p[k])).join(' ');
-		const ld = line(0);
-		this.el.lineD.setAttribute('d', ld);
-		this.el.areaD.setAttribute('d', ld + ' L740 200 L' + x(0) + ' 200 Z');
-		this.el.lineU.setAttribute('d', line(1));
+		const last = Math.floor(rows[rows.length - 1][0] / 3);
+		this.histDev = this.wanDev();
+		this.hist = [];
+		for (let k = last - HIST + 1; k <= last; k++)
+			this.hist.push(bins[k] ? { rx: bins[k].rx / bins[k].n, tx: bins[k].tx / bins[k].n } : null);
+		return true;
 	},
 
-	drawPorts(devs, wdev) {
-		const lanPorts = (devs['br-lan'] || {}).ports || [];
-		const list = Object.keys(devs).filter((n) => /^(eth|lan|wan|wwan|usb|wlan|phy|ra|rax|wl)\d*/.test(n) && !/\./.test(n)).sort();
-		const box = this.el.ports;
-		box.innerHTML = '';
+	pushHist() {
+		const dev = this.wanDev();
+		if (!this.hist || this.histDev !== dev) {
+			this.histDev = dev;
+			this.hist = [];
+			for (let i = 0; i < HIST; i++) this.hist.push(null);
+		}
+		const r = this.rates[dev];
+		this.hist.push(r ? { rx: r.rx, tx: r.tx } : null);
+		while (this.hist.length > HIST) this.hist.shift();
+	},
 
-		list.forEach((n) => {
-			const d = devs[n], link = d.link || {};
-			const wifi = d.wireless || /^(wlan|phy|ra|wl)/.test(n);
-			const modem = /^wwan|^usb/.test(n);
-			const up = !!(d.up && link.carrier);
-			const speed = link.speed > 0 ? (link.speed >= 1000 ? (link.speed / 1000) + ' Gbps' : link.speed + ' Mbps') : null;
-			const role = n === wdev ? _('WAN') : (lanPorts.indexOf(n) > -1 ? _('LAN') : (wifi ? _('Wi-Fi') : (modem ? _('Modem') : '')));
+	/* installed proxy / VPN apps, running ones first; Tomato Tunnel adds its own status */
+	appList() {
+		const s = this.data.tt;
+		return (this.apps || []).map((a) => {
+			const x = { id: a.id, name: APPS[a.id][0], href: L.url(APPS[a.id][1]), on: !!a.running, enabled: !!a.enabled };
+			x.state = x.on ? _('Running') : (x.enabled ? _('Stopped') : _('Off'));
+			x.cls = x.on ? 'ok' : (x.enabled ? 'warn' : '');
+			if (a.id === 'tomato-tunnel' && x.on && s && s.state) {
+				const n = Array.isArray(s.balance) ? s.balance.length : 0;
+				x.on = s.state === 'connected';
+				x.state = x.on ? _('Connected') : cap(s.state);
+				x.cls = x.on ? 'ok' : 'warn';
+				x.sub = [ n > 1 && s.policy === 'balance' ? _('Balance · %d accounts').format(n) : (s.profile_name || s.profile || ''),
+					s.ping_ms > 0 ? s.ping_ms + ' ms' : '' ].filter(Boolean).join(' · ');
+			}
+			return x;
+		}).sort((a, b) => (b.on - a.on) || a.name.localeCompare(b.name));
+	},
 
-			box.appendChild(E('div', { 'class': 'lfd-port' + (up ? ' up' : '') }, [
-				icon(wifi ? ICONS.wifi : (modem ? ICONS.modem : ICONS.eth), 28),
-				E('strong', {}, [ n ]),
-				E('span', { 'class': 'lfd-pstate' }, [ up ? (speed || _('Up')) : (wifi ? _('Off') : _('Down')) ]),
-				E('span', { 'class': 'lfd-muted' }, [ role || ' ' ])
-			]));
+	/* ---------- drawing ---------- */
+
+	drawHead() {
+		const info = this.data.info, w = this.wan, apps = this.appList();
+		const t = info.localtime ? new Date(info.localtime * 1000) : new Date();
+		const hr = t.getUTCHours();
+		const part = hr < 11 ? _('Good morning') : hr < 15 ? _('Good afternoon') : hr < 19 ? _('Good evening') : _('Good night');
+		setText(this.el.hello, '%s · %s %d %s, %s:%s'.format(part, DAYS[t.getUTCDay()], t.getUTCDate(), MONS[t.getUTCMonth()], pad(hr), pad(t.getUTCMinutes())));
+
+		const online = this.data.online != null ? this.data.online : this.leases.length;
+		let title, parts = [];
+		if (!w.up) {
+			title = _('Internet is offline.');
+			parts.push(w.i ? _('%s is down').format(w.i.interface) : _('No WAN interface found'));
+		}
+		else {
+			title = _('All systems calm.');
+			parts.push(_('Internet up %s').format(dur(w.i.uptime)));
+		}
+		const on = apps.filter((a) => a.on).map((a) => a.name);
+		if (on.length) parts.push(_('%s running').format(on.length > 2 ? on.slice(0, 2).join(', ') + ' +' + (on.length - 2) : on.join(', ')));
+		parts.push(_('%d devices online').format(online));
+		setText(this.el.title, title);
+		this.el.title.className = w.up ? '' : 'bad';
+		setText(this.el.desc, parts.join(' · '));
+	},
+
+	restartWan() {
+		const w = this.wan;
+		if (!w || !w.i) return ui.addNotification(null, E('p', _('No WAN interface found')), 'error');
+		const name = w.i.interface;
+		return fs.exec('/sbin/ifup', [ name ]).then(() => {
+			ui.addNotification(null, E('p', _('Restarting %s…').format(name)), 'info');
+			window.setTimeout(() => this.refresh(true), 4000);
+		}).catch((e) => ui.addNotification(null, E('p', e.message), 'error'));
+	},
+
+	ring(label, value, sub, pct, href) {
+		pct = Math.max(0, Math.min(100, pct || 0));
+		const cls = pct >= 85 ? 'bad' : pct >= 70 ? 'warn' : '';
+		return E('a', { 'class': 'lfa-card lfa-ring', 'href': href }, [
+			svg('svg', { 'viewBox': '0 0 36 36', 'aria-hidden': 'true' }, [
+				svg('circle', { 'cx': 18, 'cy': 18, 'r': 15.9, 'class': 'tr' }),
+				svg('circle', { 'cx': 18, 'cy': 18, 'r': 15.9, 'class': 'fg ' + cls, 'pathLength': 100,
+					'stroke-dasharray': pct.toFixed(1) + ' 100', 'transform': 'rotate(-90 18 18)' })
+			]),
+			E('div', { 'style': 'min-width:0' }, [
+				E('div', { 'class': 'l' }, [ label ]),
+				E('div', { 'class': 'v' }, [ value ]),
+				E('div', { 'class': 's' }, [ sub ])
+			])
+		]);
+	},
+
+	drawRings() {
+		const d = this.data, info = d.info, m = info.memory || {}, rt = info.root || {};
+		const avail = m.available || ((m.free || 0) + (m.buffered || 0) + (m.cached || 0));
+		const used = (m.total || 0) - avail;
+		const load = ((info.load || [])[0] / 65536 || 0).toFixed(2);
+		const box = clear(this.el.rings);
+
+		box.appendChild(this.ring(_('CPU'), Math.round(d.cpu) + '%',
+			[ d.temp > 0 ? (d.temp / 1000).toFixed(0) + ' °C' : '', _('load %s').format(load) ].filter(Boolean).join(' · '), d.cpu, L.url('admin/status/processes')));
+		box.appendChild(this.ring(_('Memory'), (m.total ? Math.round(used / m.total * 100) : 0) + '%',
+			bytes(used) + ' / ' + bytes(m.total), m.total ? used / m.total * 100 : 0, L.url('admin/status/processes')));
+		box.appendChild(this.ring(_('Storage'), (rt.total ? Math.round(rt.used / rt.total * 100) : 0) + '%',
+			bytes((rt.used || 0) * 1024) + ' / ' + bytes((rt.total || 0) * 1024), rt.total ? rt.used / rt.total * 100 : 0, L.url('admin/system/mounts')));
+		if (d.ct >= 0)
+			box.appendChild(this.ring(_('Connections'), num(d.ct), d.ctMax > 0 ? _('of %s').format(num(d.ctMax)) : '',
+				d.ctMax > 0 ? d.ct / d.ctMax * 100 : 0, L.url('admin/status/realtime/connections')));
+		else
+			box.appendChild(this.ring(_('Uptime'), dur(info.uptime), '', 100, L.url('admin/status/overview')));
+	},
+
+	drawTraffic() {
+		const dev = this.wanDev(), r = this.rates[dev], tday = this.today;
+		setText(this.el.trTitle, dev ? _('Live traffic · %s').format(this.wan.i.interface) : _('Live traffic'));
+		setText(this.el.dl, '↓ ' + (r ? rate(r.rx) : '-'));
+		setText(this.el.ul, '↑ ' + (r ? rate(r.tx) : '-'));
+		this.el.trFoot.textContent = tday ? _('Today ↓ %s · ↑ %s').format(bytes(tday.dl), bytes(tday.ul)) : '';
+
+		const pts = this.hist || [];
+		const peak = Math.max(1e5, ...pts.map((p) => p ? Math.max(p.rx, p.tx) : 0)) * 1.15;
+		/* the scale grows at once but shrinks slowly, so the lines do not jump */
+		this.scale = !this.scale || peak > this.scale ? peak : this.scale * .85 + peak * .15;
+		const max = this.scale;
+		const W = 600, H = 200, step = W / (HIST - 2);
+		let first = pts.findIndex((p) => p);
+		if (first < 0) first = pts.length - 1;
+		/* points of this window; the line starts from zero just before the first sample, then rises */
+		const sm = [];
+		if (first > 0) sm.push([ first - 1, 0, 0 ]);
+		for (let i = first; i < pts.length; i++) sm.push([ i, pts[i] ? pts[i].rx : 0, pts[i] ? pts[i].tx : 0 ]);
+		const soft = sm.map((p, i) => {
+			if (!p[1] && !p[2]) return p;
+			const a = sm[i - 1] || p, b = sm[i + 1] || p;
+			return [ p[0], (a[1] + 2 * p[1] + b[1]) / 4, (a[2] + 2 * p[2] + b[2]) / 4 ];
 		});
+		const xs = soft.map((p) => p[0] * step);
+		const rx = soft.map((p) => H - p[1] / max * H);
+		const tx = soft.map((p) => H - p[2] / max * H);
+		const rxD = smooth(xs, rx), txD = smooth(xs, tx);
 
-		if (!list.length)
-			box.appendChild(E('em', { 'class': 'lfd-muted' }, [ _('No ports found') ]));
+		const c = this.chart || this.makeChart(W, H);
+		c.area.setAttribute('d', rxD + ' L' + xs[xs.length - 1].toFixed(1) + ' ' + H + ' L' + xs[0].toFixed(1) + ' ' + H + ' Z');
+		c.rx.setAttribute('d', rxD);
+		c.tx.setAttribute('d', txD);
+		setText(c.max, rate(max / 1.15));
+
+		/* draw with the newest point just past the right edge, then glide one step left until the next update */
+		const g = c.g;
+		g.style.transition = 'none';
+		g.style.transform = 'translateX(0)';
+		if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			g.getBoundingClientRect();
+			g.style.transition = 'transform 3s linear';
+		}
+		g.style.transform = 'translateX(-' + step.toFixed(2) + 'px)';
+
+		/* first paint: the lines grow up from the bottom */
+		if (!c.risen) {
+			c.risen = true;
+			c.rise.style.transform = 'scaleY(1)';
+		}
 	},
 
-	drawDevices(leases) {
-		const box = this.el.devices;
-		box.innerHTML = '';
-		leases.slice(0, 6).forEach((l) => {
-			const name = l.hostname || l.macaddr || '?';
-			const mobile = /phone|android|iphone|note|galaxy|redmi|oppo|vivo|infinix|realme|poco|pixel|ipad/i.test(name);
-			box.appendChild(E('div', { 'class': 'lfd-dev' }, [
-				icon(mobile ? ICONS.phone : ICONS.pc, 20),
-				E('div', { 'class': 'lfd-devinfo' }, [ E('strong', {}, [ name ]), E('span', { 'class': 'lfd-muted lfd-mono' }, [ l.ipaddr || '' ]) ]),
-				E('span', { 'class': 'lfd-muted' }, [ l.expires > 0 ? dur(l.expires) : '' ])
-			]));
-		});
-		if (!leases.length)
-			box.appendChild(E('em', { 'class': 'lfd-muted' }, [ _('No active leases') ]));
-		else if (leases.length > 6)
-			box.appendChild(E('span', { 'class': 'lfd-muted' }, [ _('+ %d more').format(leases.length - 6) ]));
-	},
-
-	drawTunnel(raw) {
-		const box = this.el.tunnel;
-		let s = null;
-		try { s = raw ? JSON.parse(raw) : null; } catch (e) { s = null; }
-		if (!s || !s.state) { box.style.display = 'none'; return; }
-
-		const on = s.state === 'connected';
-		const since = s.since > 0 ? dur(Date.now() / 1000 - s.since) : '';
-		box.style.display = '';
-		box.innerHTML = '';
-		box.appendChild(E('span', { 'class': 'lfd-tname' }, [ E('i', { 'class': on ? 'ok' : 'bad' }), 'Tomato Tunnel' ]));
-		box.appendChild(E('span', { 'class': 'lfd-tinfo' }, [
-			on ? [ _('Connected'), s.profile_name, s.mode, since ? _('up %s').format(since) : '' ].filter(Boolean).join(' · ') : (s.state.charAt(0).toUpperCase() + s.state.slice(1))
+	makeChart(W, H) {
+		const c = this.chart = {};
+		c.area = svg('path', { 'class': 'area' });
+		c.rx = svg('path', { 'class': 'rx' });
+		c.tx = svg('path', { 'class': 'tx' });
+		c.g = svg('g', {}, [ c.area, c.rx, c.tx ]);
+		c.rise = svg('g', { 'class': 'rise' }, [ c.g ]);
+		c.max = E('span', { 'class': 'lfa-max' }, [ '' ]);
+		const box = clear(this.el.chart);
+		box.appendChild(svg('svg', { 'viewBox': '0 0 ' + W + ' ' + H, 'preserveAspectRatio': 'none', 'role': 'img', 'aria-label': _('Traffic of the last 3 minutes') }, [
+			svg('line', { 'x1': 0, 'x2': W, 'y1': H * .25, 'y2': H * .25, 'class': 'gl' }),
+			svg('line', { 'x1': 0, 'x2': W, 'y1': H * .5, 'y2': H * .5, 'class': 'gl' }),
+			svg('line', { 'x1': 0, 'x2': W, 'y1': H * .75, 'y2': H * .75, 'class': 'gl' }),
+			c.rise
 		]));
-		if (s.public_ip)
-			box.appendChild(E('span', { 'class': 'lfd-muted lfd-tip' }, [ [ _('Public IP') + ' ' + s.public_ip, s.isp ].filter(Boolean).join(' · ') ]));
-		box.appendChild(E('a', { 'class': 'btn cbi-button lfd-btn', 'href': L.url('admin/services/tomato-tunnel') }, [ _('Open') ]));
+		box.appendChild(c.max);
+		c.rise.getBoundingClientRect();
+		return c;
+	},
+
+	drawSide() {
+		const w = this.wan, apps = this.appList(), box = clear(this.el.side);
+		const i = w.i || {};
+		const ip = (i['ipv4-address'] || [])[0];
+		const gw = ((i.route || []).find((rt) => rt.target === '0.0.0.0' && rt.mask === 0) || {}).nexthop;
+		const dns = (i['dns-server'] || []).slice(0, 2).join(', ');
+
+		box.appendChild(E('section', { 'class': 'lfa-card lfa-grow' }, [
+			E('div', { 'class': 'lfa-ch' }, [ E('h2', {}, [ _('Internet') ]), w.up ? pill('ok', _('Online')) : pill('bad', _('Offline')) ]),
+			E('dl', { 'class': 'lfa-kv' }, [
+				E('dt', {}, [ _('Interface') ]), E('dd', {}, [ [ i.interface, i.l3_device ].filter(Boolean).join(' · ') || '-' ]),
+				E('dt', {}, [ _('Address') ]), E('dd', { 'class': 'mono' }, [ ip ? ip.address + '/' + ip.mask : '-' ]),
+				E('dt', {}, [ _('Gateway') ]), E('dd', { 'class': 'mono' }, [ gw || '-' ]),
+				E('dt', {}, [ _('DNS') ]), E('dd', { 'class': 'mono' }, [ dns || '-' ]),
+				E('dt', {}, [ _('Uptime') ]), E('dd', {}, [ w.up ? dur(i.uptime) : '-' ])
+			])
+		]));
+
+		if (apps.length)
+			box.appendChild(E('section', { 'class': 'lfa-card lfa-grow' }, [
+				E('div', { 'class': 'lfa-ch' }, [ E('h2', {}, [ _('Proxy & VPN') ]), E('span', { 'class': 'lfa-muted' }, [ _('%d of %d running').format(apps.filter((x) => x.on).length, apps.length) ]) ]),
+				E('div', { 'class': 'lfa-list' }, apps.map((x) => E('a', { 'class': 'lfa-row', 'href': x.href }, [
+					E('i', { 'class': 'lfa-dot ' + (x.cls === 'warn' ? 'warn' : x.cls) }),
+					E('span', { 'class': 'n' }, [ x.name ]),
+					E('span', { 'class': 'grow lfa-muted' }, [ x.sub || '' ]),
+					pill(x.cls || 'off', x.state)
+				])))
+			]));
+	},
+
+	drawIfaces() {
+		const box = clear(this.el.ifaces), d = this.data, w = this.wan;
+		const list = d.ifaces.filter((i) => i.interface !== 'loopback')
+			.sort((a, b) => (b.up - a.up) || ((w.i && a.interface === w.i.interface) ? -1 : (w.i && b.interface === w.i.interface) ? 1 : a.interface.localeCompare(b.interface)));
+
+		list.forEach((i) => {
+			const dev = i.l3_device || i.device || '';
+			const r = this.rates[dev];
+			const ip = (i['ipv4-address'] || [])[0];
+			box.appendChild(E('div', { 'class': 'lfa-row' }, [
+				E('i', { 'class': 'lfa-dot ' + (i.up ? 'ok' : (w.i && i.interface === w.i.interface ? 'bad' : '')) }),
+				E('span', { 'class': 'n mono' }, [ i.interface ]),
+				E('span', { 'class': 'lfa-muted grow' }, [ [ dev, ip ? ip.address : '' ].filter(Boolean).join(' · ') || i.proto ]),
+				E('span', { 'class': 'r mono' }, [ i.up ? (r ? '↓ ' + rate(r.rx) : dur(i.uptime)) : _('down') ])
+			]));
+		});
+		if (!box.firstChild)
+			box.appendChild(E('div', { 'class': 'lfa-muted' }, [ _('No interfaces found') ]));
+		this.ifCount = list.length;
+	},
+
+	drawSystem() {
+		const info = this.data.info, b = this.board, rel = b.release || {};
+		const box = clear(this.el.sys);
+		[
+			[ _('Firmware'), rel.description || rel.distribution || '-' ],
+			[ _('Kernel'), b.kernel || '-' ],
+			[ _('Uptime'), info.uptime ? dur(info.uptime) : '-' ],
+			[ _('Load average'), (info.load || []).map((l) => (l / 65536).toFixed(2)).join(' · ') || '-' ]
+		].forEach((r) => { box.appendChild(E('dt', {}, [ r[0] ])); box.appendChild(E('dd', {}, [ r[1] ])); });
+	},
+
+	drawDevices() {
+		const box = clear(this.el.devs), on = this.data.online;
+		const list = this.leases.slice().sort((a, b) => String(a.hostname || '~').localeCompare(String(b.hostname || '~')));
+		/* same number of rows as Interfaces / System, so the three cards end level */
+		const fit = Math.max(4, this.ifCount || 0);
+		setText(this.el.devTitle, on != null ? _('Devices · %d online').format(on) : _('Devices'));
+
+		list.slice(0, fit).forEach((l) => box.appendChild(E('div', { 'class': 'lfa-row' }, [
+			E('i', { 'class': 'lfa-dot ok' }),
+			E('span', { 'class': 'grow n' }, [ l.hostname || _('(no name)') ]),
+			E('span', { 'class': 'lfa-muted mono' }, [ l.ipaddr || '' ]),
+			E('span', { 'class': 'r lfa-muted lfa-hide-sm' }, [ l.expires > 0 ? dur(l.expires) : _('static') ])
+		])));
+		if (!list.length)
+			box.appendChild(E('div', { 'class': 'lfa-muted' }, [ _('No active DHCP leases') ]));
+		else if (list.length > fit)
+			box.appendChild(E('a', { 'class': 'lfa-more', 'href': L.url('admin/status/overview') + '#dhcp' }, [ _('+ %d more').format(list.length - fit) ]));
 	},
 
 	handleSave: null,

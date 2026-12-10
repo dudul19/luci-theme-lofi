@@ -17,7 +17,8 @@
 			"path": "lofi/dashboard"
 		},
 		"depends": {
-			"acl": [ "luci-theme-lofi-dashboard" ]
+			"acl": [ "luci-theme-lofi-dashboard" ],
+			"uci": { "lofi": { "main": { "dashboard": "1" } } }
 		}
 	},
 

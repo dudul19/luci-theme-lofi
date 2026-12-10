@@ -8,7 +8,8 @@
 		},
 		"write": {
 			"cgi-io": [
-				"upload"
+				"upload",
+				"exec"
 			],
 			"file": {
 				"/tmp/lofi-upload": [
@@ -33,7 +34,8 @@
 				],
 				"luci": [
 					"getCPUUsage",
-					"getOnlineUsers"
+					"getOnlineUsers",
+					"getRealtimeStats"
 				],
 				"luci-rpc": [
 					"getNetworkDevices",
@@ -52,6 +54,28 @@
 				],
 				"/var/run/tomato-tunnel/status.json": [
 					"read"
+				],
+				"/proc/sys/net/netfilter/nf_conntrack_max": [
+					"read"
+				],
+				"/usr/bin/vnstat --json h 26": [
+					"exec"
+				],
+				"/usr/libexec/lofi-theme proxy": [
+					"exec"
+				]
+			},
+			"cgi-io": [
+				"exec"
+			]
+		},
+		"write": {
+			"cgi-io": [
+				"exec"
+			],
+			"file": {
+				"/sbin/ifup *": [
+					"exec"
 				]
 			}
 		}

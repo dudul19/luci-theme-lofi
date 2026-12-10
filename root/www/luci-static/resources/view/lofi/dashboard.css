@@ -1,0 +1,136 @@
+/*
+ * Lo-fi Blue - Status › Dashboard (glass cards on the theme background)
+ * Uses the Lo-fi Blue tokens (--lf-*); falls back to its own colors under other themes.
+ * Copyright 2026 @dudulrealnofek - Apache License 2.0
+ */
+
+.lfa {
+	--c-card: var(--lf-card, rgba(16, 34, 58, .82));
+	--c-line: var(--lf-line, rgba(143, 208, 255, .22));
+	--c-soft: var(--lf-line-soft, rgba(143, 208, 255, .11));
+	--c-fg: var(--lf-text, #f2f8ff);
+	--c-muted: var(--lf-muted, #b3c7da);
+	--c-acc: var(--lf-accent, #8fd0ff);
+	--c-on-acc: var(--lf-on-accent, #0d1b2e);
+	--c-up: #f3b37a;
+	--c-ok: var(--lf-ok, #9ff0c4);
+	--c-warn: var(--lf-warn, #f2b04a);
+	--c-bad: var(--lf-bad, #ffb0b0);
+	--c-r: var(--lf-radius, 8px);
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	color: var(--c-fg);
+	font-family: var(--lf-font, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif);
+	font-size: 14px;
+	line-height: 1.45;
+	text-align: left;
+	container-type: inline-size;
+}
+:root[data-darkmode="false"] .lfa { --c-up: #b5651d; }
+
+.lfa *, .lfa *::before, .lfa *::after { box-sizing: border-box; }
+.lfa .mono { font-family: var(--lf-mono, ui-monospace, Menlo, Consolas, monospace); font-size: 12.5px; }
+.lfa a { color: inherit; text-decoration: none; }
+.lfa h1, .lfa h2 { margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; text-transform: none !important; font-family: inherit !important; color: var(--c-fg) !important; text-shadow: none !important; }
+.lfa h1 { font-size: 34px !important; font-weight: 700 !important; letter-spacing: -.02em !important; line-height: 1.15 !important; }
+.lfa h1.bad { color: var(--c-bad) !important; }
+.lfa h2 { font-size: 15.5px !important; font-weight: 700 !important; line-height: 1.3 !important; }
+.lfa p { margin: 0; }
+.lfa-muted { color: var(--c-muted); }
+
+/* head */
+.lfa-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.lfa-hello { font-size: 13px; color: var(--c-muted); letter-spacing: .03em; }
+.lfa-desc { margin-top: 6px !important; color: var(--c-muted); font-size: 14.5px; }
+.lfa-acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.lfa .lfa-btn { all: unset; box-sizing: border-box; cursor: pointer; height: 42px; padding: 0 16px; border-radius: var(--lf-radius-sm, 6px); display: inline-flex; align-items: center; font: 600 14px/1 inherit; font-family: inherit; border: 1px solid var(--c-line); background: var(--c-card); color: var(--c-fg); transition: filter .15s; }
+.lfa .lfa-btn.primary { background: var(--c-acc); color: var(--c-on-acc); border-color: transparent; }
+.lfa .lfa-btn:hover { filter: brightness(1.12); }
+.lfa .lfa-btn:focus-visible, .lfa a:focus-visible { outline: 2px solid var(--c-acc); outline-offset: 2px; }
+
+/* cards */
+.lfa-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; min-width: 0; border-radius: var(--c-r); background: var(--c-card); border: 1px solid var(--c-line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: var(--lf-shadow, none); }
+a.lfa-card { transition: border-color .15s; }
+a.lfa-card:hover { border-color: var(--c-acc); }
+.lfa-ch { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lfa-ch > a { font-size: 13px; color: var(--c-acc); }
+.lfa-pill { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: var(--lf-radius-sm, 6px); }
+.lfa-pill.ok { color: var(--c-ok); background: color-mix(in srgb, var(--c-ok) 16%, transparent); }
+.lfa-pill.warn { color: var(--c-warn); background: color-mix(in srgb, var(--c-warn) 16%, transparent); }
+.lfa-pill.bad { color: var(--c-bad); background: color-mix(in srgb, var(--c-bad) 16%, transparent); }
+
+/* rings */
+.lfa-rings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.lfa-ring { flex-direction: row; align-items: center; gap: 16px; }
+.lfa-ring svg { width: 62px; height: 62px; flex: none; }
+.lfa-ring circle { fill: none; stroke-width: 3.2; }
+.lfa-ring .tr { stroke: var(--c-soft); }
+.lfa-ring .fg { stroke: var(--c-acc); stroke-linecap: round; transition: stroke-dasharray .6s ease; }
+.lfa-ring .fg.warn { stroke: var(--c-warn); }
+.lfa-ring .fg.bad { stroke: var(--c-bad); }
+.lfa-ring .l { font-size: 13px; color: var(--c-muted); }
+.lfa-ring .v { font-size: 25px; font-weight: 700; line-height: 1.2; }
+.lfa-ring .s { font-size: 12px; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* middle: chart + side cards, same height */
+.lfa-mid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.lfa-side, .lfa-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.lfa-grow { flex: 1 1 auto; }
+.lfa-rates { display: flex; gap: 18px; font-size: 13.5px; font-weight: 600; }
+.lfa-dl { color: var(--c-acc); }
+.lfa-ul { color: var(--c-up); }
+.lfa-traffic { min-height: 300px; }
+.lfa-chart { position: relative; flex: 1 1 auto; min-height: 170px; }
+.lfa-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+.lfa-chart g { will-change: transform; }
+.lfa-chart .rise { transform: scaleY(0); transform-origin: 0 200px; transition: transform 1.2s cubic-bezier(.22, .8, .3, 1); }
+@media (prefers-reduced-motion: reduce) { .lfa-chart .rise { transition: none; } }
+.lfa-chart .gl { stroke: var(--c-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.lfa-chart .area { fill: color-mix(in srgb, var(--c-acc) 16%, transparent); }
+.lfa-chart .rx, .lfa-chart .tx { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.lfa-chart .rx { stroke: var(--c-acc); }
+.lfa-chart .tx { stroke: var(--c-up); }
+.lfa-max { position: absolute; top: 2px; left: 2px; font-size: 11px; color: var(--c-muted); }
+.lfa-axis { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--c-muted); }
+
+/* key / value */
+.lfa-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 16px; margin: 0; font-size: 13.5px; }
+.lfa-kv dt { color: var(--c-muted); font-weight: 400; }
+.lfa-kv dd { margin: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* lists */
+.lfa-bottom { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.lfa-list { display: flex; flex-direction: column; }
+.lfa-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--c-soft); min-width: 0; }
+.lfa-row:first-child { border-top: 0; padding-top: 2px; }
+.lfa-row .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lfa-row .grow { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lfa-row .r { text-align: right; white-space: nowrap; }
+.lfa-row .mono { white-space: nowrap; }
+.lfa-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c-muted); opacity: .6; }
+.lfa-dot.ok { background: var(--c-ok); opacity: 1; }
+.lfa-dot.bad { background: var(--c-bad); opacity: 1; }
+.lfa-dot.warn { background: var(--c-warn); opacity: 1; }
+.lfa-pill.off { color: var(--c-muted); background: var(--c-soft); }
+a.lfa-row:hover .n { color: var(--c-acc); }
+.lfa-more { margin-top: auto; padding-top: 10px; font-size: 13px; color: var(--c-acc) !important; }
+
+@container (max-width: 980px) {
+	.lfa-rings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.lfa-mid, .lfa-bottom { grid-template-columns: minmax(0, 1fr); }
+	.lfa-side { flex-direction: row; flex-wrap: wrap; }
+	.lfa-side > * { flex: 1 1 260px; }
+}
+@container (max-width: 520px) {
+	.lfa h1 { font-size: 26px !important; }
+	.lfa-rings { gap: 10px; }
+	.lfa-ring { flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; }
+	.lfa-ring svg { width: 46px; height: 46px; }
+	.lfa-ring .v { font-size: 21px; }
+	.lfa-acts { width: 100%; }
+	.lfa-acts > * { flex: 1 1 0; justify-content: center; }
+	.lfa-hide-sm { display: none; }
+	.lfa-traffic { min-height: 250px; }
+}
+@media (prefers-reduced-motion: reduce) { .lfa-ring .fg { transition: none; } }
